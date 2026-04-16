@@ -1,0 +1,13 @@
+# macOS system files
+.DS_Store
+
+# IDE configuration
+.idea/
+.vscode/
+
+# Node environment (if any pipeline used later)
+node_modules/
+package-lock.json
+
+# Cloudflare cache
+.wrangler/

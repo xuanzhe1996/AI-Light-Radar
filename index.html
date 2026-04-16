@@ -1,0 +1,996 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>玄幻光影调整工具</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap');
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: 'Inter', sans-serif;
+  background: #0a0a0f;
+  color: #e0e0e0;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+.app-header {
+  text-align: center; padding: 24px 20px 12px;
+  background: linear-gradient(180deg, rgba(20,10,40,0.9) 0%, transparent 100%);
+}
+.app-header h1 {
+  font-size: 22px; font-weight: 700;
+  background: linear-gradient(135deg, #a78bfa, #60a5fa, #f472b6);
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent; letter-spacing: 2px;
+}
+.app-header p { font-size: 12px; color: #888; margin-top: 4px; }
+.main-container { display: flex; gap: 0; height: calc(100vh - 80px); }
+.canvas-area {
+  flex: 1; display: flex; align-items: center; justify-content: center;
+  position: relative; background: #080810; overflow: hidden;
+}
+.canvas-wrapper { position: relative; display: inline-block; }
+.canvas-wrapper canvas#mainCanvas {
+  display: block; max-width: calc(100vw - 340px); max-height: calc(100vh - 80px);
+}
+/* 涂抹交互层——完全透明，仅捕获鼠标 */
+.canvas-wrapper canvas#paintLayer {
+  position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+  pointer-events: none; opacity: 0;
+}
+.dodge-active .canvas-wrapper canvas#paintLayer {
+  pointer-events: auto; cursor: none;
+}
+/* 画笔光标 */
+.brush-cursor {
+  position: fixed; pointer-events: none;
+  border-radius: 50%; transform: translate(-50%,-50%);
+  display: none; z-index: 9999;
+  border: 2px solid rgba(255,255,255,0.9);
+  box-shadow: 0 0 0 1px rgba(0,0,0,0.5), 0 0 15px rgba(255,220,100,0.4), inset 0 0 10px rgba(255,220,100,0.15);
+  background: radial-gradient(circle, rgba(255,240,200,0.08) 0%, transparent 70%);
+}
+.dodge-active .brush-cursor { display: block; }
+.drop-zone {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  border: 2px dashed rgba(167,139,250,0.3); border-radius: 12px;
+  margin: 20px; cursor: pointer; transition: all 0.3s;
+}
+.drop-zone:hover { border-color: rgba(167,139,250,0.7); background: rgba(167,139,250,0.05); }
+.drop-zone.hidden { display: none; }
+.drop-zone .icon { font-size: 48px; margin-bottom: 12px; opacity: 0.6; }
+.drop-zone .text { font-size: 14px; color: #888; }
+.panel {
+  width: 320px; background: rgba(15,12,25,0.95);
+  border-left: 1px solid rgba(255,255,255,0.06);
+  overflow-y: auto; padding: 16px;
+  scrollbar-width: thin; scrollbar-color: #333 transparent;
+}
+.panel::-webkit-scrollbar { width: 4px; }
+.panel::-webkit-scrollbar-thumb { background: #444; border-radius: 4px; }
+.panel-section {
+  margin-bottom: 20px; padding: 14px;
+  background: rgba(255,255,255,0.03); border-radius: 10px;
+  border: 1px solid rgba(255,255,255,0.05);
+}
+.panel-section h3 {
+  font-size: 13px; font-weight: 600; color: #a78bfa;
+  margin-bottom: 14px; display: flex; align-items: center; gap: 6px;
+}
+.panel-section h3 .emoji { font-size: 15px; }
+.slider-group { margin-bottom: 12px; }
+.slider-label {
+  display: flex; justify-content: space-between;
+  font-size: 11px; color: #999; margin-bottom: 4px;
+}
+.slider-label .val { color: #a78bfa; font-weight: 600; font-variant-numeric: tabular-nums; }
+input[type="range"] {
+  -webkit-appearance: none; appearance: none;
+  width: 100%; height: 4px; background: rgba(255,255,255,0.1);
+  border-radius: 4px; outline: none; cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
+  background: #a78bfa; border: 2px solid #1a1a2e; cursor: pointer;
+}
+.preset-grid { display: grid; grid-template-columns: repeat(2,1fr); gap: 6px; margin-bottom: 12px; }
+.preset-btn {
+  padding: 8px 10px; background: rgba(167,139,250,0.1);
+  border: 1px solid rgba(167,139,250,0.2); border-radius: 8px;
+  color: #ccc; font-size: 11px; cursor: pointer; transition: all 0.2s; text-align: center;
+}
+.preset-btn:hover { background: rgba(167,139,250,0.25); border-color: rgba(167,139,250,0.5); color: #fff; transform: translateY(-1px); }
+.action-btns { display: flex; gap: 8px; margin-top: 16px; }
+.btn {
+  flex: 1; padding: 10px; border-radius: 8px; border: none;
+  font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.2s;
+}
+.btn-primary { background: linear-gradient(135deg,#7c3aed,#a78bfa); color: white; }
+.btn-primary:hover { transform: translateY(-1px); box-shadow: 0 4px 15px rgba(124,58,237,0.4); }
+.btn-secondary { background: rgba(255,255,255,0.08); color: #ccc; border: 1px solid rgba(255,255,255,0.1); }
+.btn-secondary:hover { background: rgba(255,255,255,0.14); }
+/* 光源管理 */
+.ray-add-btn {
+  width: 100%; padding: 8px; background: rgba(96,165,250,0.15);
+  border: 1px dashed rgba(96,165,250,0.4); border-radius: 8px;
+  color: #60a5fa; font-size: 12px; cursor: pointer; margin-bottom: 10px;
+}
+.ray-add-btn:hover { background: rgba(96,165,250,0.25); border-color: rgba(96,165,250,0.7); }
+.ray-item {
+  background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 8px; padding: 10px; margin-bottom: 8px;
+}
+.ray-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.ray-header span { font-size: 12px; font-weight: 600; color: #60a5fa; }
+.ray-delete {
+  background: rgba(239,68,68,0.15); border: 1px solid rgba(239,68,68,0.3);
+  color: #ef4444; border-radius: 6px; padding: 2px 8px; font-size: 11px; cursor: pointer;
+}
+.ray-delete:hover { background: rgba(239,68,68,0.3); }
+.ray-item .slider-group { margin-bottom: 8px; }
+.no-rays { text-align: center; padding: 12px; color: #666; font-size: 11px; }
+/* 减淡/智能提光 */
+.toggle-btn {
+  width: 100%; padding: 10px; border-radius: 8px; border: none;
+  font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.3s; margin-bottom: 12px;
+}
+.toggle-btn.off { background: linear-gradient(135deg, #f59e0b, #f97316); color: white; }
+.toggle-btn.on { background: linear-gradient(135deg, #ef4444, #dc2626); color: white; animation: pulse-glow 1.5s infinite; }
+@keyframes pulse-glow { 0%,100%{box-shadow:0 0 5px rgba(239,68,68,0.3);} 50%{box-shadow:0 0 20px rgba(239,68,68,0.6);} }
+.smart-info { font-size: 10px; color: #666; line-height: 1.6; margin-top: 8px; padding: 8px; background: rgba(255,255,255,0.02); border-radius: 6px; }
+.paint-actions { display: flex; gap: 6px; margin-top: 10px; }
+.paint-actions .btn { font-size: 11px; padding: 6px 8px; flex: 1; }
+</style>
+</head>
+<body>
+
+<div class="app-header">
+  <h1>✨ 玄幻光影调整工具</h1>
+  <p>上传图片 → 调整光影 → 智能提光/减淡画笔 → 导出大片</p>
+</div>
+
+<div class="main-container">
+  <div class="canvas-area" id="canvasArea">
+    <div class="canvas-wrapper" id="canvasWrapper">
+      <canvas id="mainCanvas"></canvas>
+      <canvas id="paintLayer"></canvas>
+    </div>
+    <div class="brush-cursor" id="brushCursor"></div>
+    <div class="drop-zone" id="dropZone" onclick="document.getElementById('fileInput').click()">
+      <div class="icon">🖼️</div>
+      <div class="text">拖拽图片到这里 或 点击上传</div>
+    </div>
+    <input type="file" id="fileInput" accept="image/*" style="display:none">
+  </div>
+
+
+  <div class="panel">
+    <!-- 预设 -->
+    <div class="panel-section">
+      <h3><span class="emoji">⚡</span> 风格旋钮 <span style="font-weight:400;font-size:10px;color:#888;">拖动旋转切换风格</span></h3>
+      <div style="display:flex;flex-direction:column;align-items:center;margin-bottom:10px;">
+        <div style="position:relative;width:200px;height:200px;cursor:grab;" id="dialContainer">
+          <canvas id="dialCanvas" width="400" height="400" style="width:200px;height:200px;"></canvas>
+        </div>
+        <div id="dialLabel" style="margin-top:6px;font-size:13px;color:#a78bfa;font-weight:600;">🌅 金色仙境</div>
+      </div>
+      <div class="preset-grid">
+        <button class="preset-btn" onclick="snapDial(0)">🌅 金色仙境</button>
+        <button class="preset-btn" onclick="snapDial(1)">⚡ 戏剧光影</button>
+        <button class="preset-btn" onclick="snapDial(2)">🌙 幽蓝秘境</button>
+        <button class="preset-btn" onclick="snapDial(3)">🔥 暖光天宫</button>
+        <button class="preset-btn" onclick="snapDial(4)">🎬 电影质感</button>
+        <button class="preset-btn" onclick="snapDial(5)">✨ 空灵仙气</button>
+      </div>
+    </div>
+
+    <!-- 基础调整 -->
+    <div class="panel-section">
+      <h3><span class="emoji">🎨</span> 基础调整</h3>
+      <div class="slider-group"><div class="slider-label"><span>亮度</span><span class="val" id="vBright">0</span></div><input type="range" id="sBright" min="-100" max="100" value="0" oninput="update()"></div>
+      <div class="slider-group"><div class="slider-label"><span>对比度</span><span class="val" id="vContrast">0</span></div><input type="range" id="sContrast" min="-100" max="100" value="0" oninput="update()"></div>
+      <div class="slider-group"><div class="slider-label"><span>饱和度</span><span class="val" id="vSat">0</span></div><input type="range" id="sSat" min="-100" max="100" value="0" oninput="update()"></div>
+      <div class="slider-group"><div class="slider-label"><span>曝光</span><span class="val" id="vExpo">0</span></div><input type="range" id="sExpo" min="-100" max="100" value="0" oninput="update()"></div>
+    </div>
+
+    <!-- 色温色调 -->
+    <div class="panel-section">
+      <h3><span class="emoji">🌡️</span> 色温色调</h3>
+      <div class="slider-group"><div class="slider-label"><span>色温 (冷←→暖)</span><span class="val" id="vTemp">0</span></div><input type="range" id="sTemp" min="-100" max="100" value="0" oninput="update()"></div>
+      <div class="slider-group"><div class="slider-label"><span>色调 (绿←→品红)</span><span class="val" id="vTint">0</span></div><input type="range" id="sTint" min="-100" max="100" value="0" oninput="update()"></div>
+    </div>
+
+    <!-- 📡 光影布光图 -->
+    <div class="panel-section" id="radarSection" style="display:none;">
+      <h3><span class="emoji">📡</span> 顶部正交俯视图</h3>
+      <div style="display:flex; justify-content:center; align-items:center; background:#111; border-radius:8px; padding:10px; margin-bottom:10px; border:1px solid rgba(255,255,255,0.1);">
+        <canvas id="lightRadarCanvas" width="280" height="220" style="width:100%; max-width:280px;"></canvas>
+      </div>
+      <div class="smart-info" id="radarInfo" style="margin-top:0;">💡 智能分析：根据画面亮度重心推测的灯光阵列图。</div>
+    </div>
+
+    <!-- 🧠 智能提光 -->
+    <div class="panel-section">
+      <h3><span class="emoji">🧠</span> 智能提光 (AI风格)</h3>
+      <div class="slider-group">
+        <div class="slider-label"><span>提光强度</span><span class="val" id="vSmartLight">0</span></div>
+        <input type="range" id="sSmartLight" min="0" max="100" value="0" oninput="update()">
+      </div>
+      <div class="slider-group">
+        <div class="slider-label"><span>高光阈值 (越低越多区域发光)</span><span class="val" id="vSmartThresh">60</span></div>
+        <input type="range" id="sSmartThresh" min="20" max="90" value="60" oninput="update()">
+      </div>
+      <div class="slider-group">
+        <div class="slider-label"><span>扩散半径</span><span class="val" id="vSmartBlur">50</span></div>
+        <input type="range" id="sSmartBlur" min="10" max="100" value="50" oninput="update()">
+      </div>
+      <div class="smart-info">💡 自动分析图片高光区域，提取并增强发光效果。<br>图中建筑灯火、天空亮光等高光区域会自动发光扩散，比手涂自然。</div>
+    </div>
+
+    <!-- 🖌️ 减淡画笔 -->
+    <div class="panel-section">
+      <h3><span class="emoji">🖌️</span> 减淡画笔</h3>
+      <button class="toggle-btn off" id="dodgeToggle" onclick="toggleDodge()">🖌️ 开启减淡画笔</button>
+      <div class="slider-group"><div class="slider-label"><span>画笔大小</span><span class="val" id="vBrushSize">60</span></div><input type="range" id="sBrushSize" min="10" max="200" value="60" oninput="updateBrushUI()"></div>
+      <div class="slider-group"><div class="slider-label"><span>减淡强度</span><span class="val" id="vDodgeStr">20</span>%</div><input type="range" id="sDodgeStr" min="5" max="80" value="20" oninput="updateBrushUI()"></div>
+      <div class="paint-actions">
+        <button class="btn btn-secondary" onclick="undoDodge()">↩ 撤销</button>
+        <button class="btn btn-secondary" onclick="clearDodge()">🗑️ 清空</button>
+      </div>
+      <div class="smart-info">💡 减淡=提亮原色。画笔会根据图片本身颜色提亮，<br>效果自然，不会出现假的覆盖色。<br>快捷键：[ ] 调大小，Z 撤销</div>
+    </div>
+
+    <!-- 丁达尔光 -->
+    <div class="panel-section">
+      <h3><span class="emoji">☀️</span> 丁达尔光 (God Rays)</h3>
+      <button class="ray-add-btn" onclick="addRay()">＋ 添加光源</button>
+      <div id="rayList"><div class="no-rays">点击上方按钮添加丁达尔光源</div></div>
+    </div>
+
+    <!-- 辉光 -->
+    <div class="panel-section">
+      <h3><span class="emoji">💫</span> 辉光效果</h3>
+      <div class="slider-group"><div class="slider-label"><span>辉光/柔焦</span><span class="val" id="vGlow">0</span></div><input type="range" id="sGlow" min="0" max="100" value="0" oninput="update()"></div>
+      <div class="slider-group"><div class="slider-label"><span>高光泛光</span><span class="val" id="vBloom">0</span></div><input type="range" id="sBloom" min="0" max="100" value="0" oninput="update()"></div>
+    </div>
+
+    <!-- 氛围 -->
+    <div class="panel-section">
+      <h3><span class="emoji">🌫️</span> 氛围效果</h3>
+      <div class="slider-group"><div class="slider-label"><span>暗角</span><span class="val" id="vVig">0</span></div><input type="range" id="sVig" min="0" max="100" value="0" oninput="update()"></div>
+      <div class="slider-group"><div class="slider-label"><span>雾气</span><span class="val" id="vFog">0</span></div><input type="range" id="sFog" min="0" max="100" value="0" oninput="update()"></div>
+      <div class="slider-group"><div class="slider-label"><span>暗部提亮</span><span class="val" id="vShadow">0</span></div><input type="range" id="sShadow" min="0" max="100" value="0" oninput="update()"></div>
+      <div class="slider-group"><div class="slider-label"><span>高光压制</span><span class="val" id="vHL">0</span></div><input type="range" id="sHL" min="0" max="100" value="0" oninput="update()"></div>
+      <div class="slider-group"><div class="slider-label"><span>锐化</span><span class="val" id="vSharp">0</span></div><input type="range" id="sSharp" min="0" max="100" value="0" oninput="update()"></div>
+    </div>
+
+    <div class="action-btns">
+      <button class="btn btn-secondary" onclick="resetAll()">重置</button>
+      <button class="btn btn-primary" onclick="exportImage()">💾 导出图片</button>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:11px;color:#888;">
+      <label>按住空格键预览原图对比</label>
+    </div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('mainCanvas');
+const ctx = canvas.getContext('2d', { willReadFrequently: true });
+const paintLayer = document.getElementById('paintLayer');
+const brushCursor = document.getElementById('brushCursor');
+
+let originalImg = null, originalData = null;
+
+// ====== 减淡画笔系统 ======
+let dodgeMode = false, isDodging = false;
+// dodgeMap: 存储每个像素的减淡累积量 (float32, 0~1)
+let dodgeMap = null;
+let dodgeHistory = []; // Float32Array snapshots
+
+function toggleDodge() {
+  dodgeMode = !dodgeMode;
+  const btn = document.getElementById('dodgeToggle');
+  const area = document.getElementById('canvasArea');
+  if (dodgeMode) {
+    btn.className = 'toggle-btn on'; btn.textContent = '🔴 关闭减淡画笔';
+    area.classList.add('dodge-active');
+  } else {
+    btn.className = 'toggle-btn off'; btn.textContent = '🖌️ 开启减淡画笔';
+    area.classList.remove('dodge-active');
+  }
+}
+
+function updateBrushUI() {
+  document.getElementById('vBrushSize').textContent = document.getElementById('sBrushSize').value;
+  document.getElementById('vDodgeStr').textContent = document.getElementById('sDodgeStr').value;
+}
+
+function initDodgeMap(w, h) {
+  dodgeMap = new Float32Array(w * h);
+  dodgeHistory = [];
+}
+
+function getCanvasCoords(e) {
+  const rect = paintLayer.getBoundingClientRect();
+  return {
+    x: (e.clientX - rect.left) * (canvas.width / rect.width),
+    y: (e.clientY - rect.top) * (canvas.height / rect.height)
+  };
+}
+
+function applyDodgeStroke(cx, cy) {
+  const size = parseInt(document.getElementById('sBrushSize').value);
+  const strength = parseInt(document.getElementById('sDodgeStr').value) / 100;
+  const w = canvas.width, h = canvas.height;
+  // 画笔大小需要映射到图片像素坐标
+  const radius = size * 0.5;
+  const r2 = radius * radius;
+
+  const x0 = Math.max(0, Math.floor(cx - radius));
+  const y0 = Math.max(0, Math.floor(cy - radius));
+  const x1 = Math.min(w - 1, Math.ceil(cx + radius));
+  const y1 = Math.min(h - 1, Math.ceil(cy + radius));
+
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const dx = x - cx, dy = y - cy;
+      const dist2 = dx * dx + dy * dy;
+      if (dist2 > r2) continue;
+      // 柔化衰减
+      const t = Math.sqrt(dist2) / radius;
+      const falloff = 1 - t * t; // 二次衰减，边缘柔和
+      const amount = strength * falloff * 0.15; // 每次叠加少量
+      const idx = y * w + x;
+      dodgeMap[idx] = Math.min(1, dodgeMap[idx] + amount);
+    }
+  }
+}
+
+// 减淡事件
+paintLayer.addEventListener('mousedown', e => {
+  if (!dodgeMode || !originalData) return;
+  isDodging = true;
+  // 保存快照用于撤销
+  dodgeHistory.push(new Float32Array(dodgeMap));
+  if (dodgeHistory.length > 20) dodgeHistory.shift();
+  const { x, y } = getCanvasCoords(e);
+  applyDodgeStroke(x, y);
+  update();
+});
+
+paintLayer.addEventListener('mousemove', e => {
+  if (!dodgeMode) return;
+  const size = parseInt(document.getElementById('sBrushSize').value);
+  const rect = paintLayer.getBoundingClientRect();
+  const displaySize = size / (canvas.width / rect.width);
+  brushCursor.style.width = displaySize + 'px';
+  brushCursor.style.height = displaySize + 'px';
+  brushCursor.style.left = e.clientX + 'px';
+  brushCursor.style.top = e.clientY + 'px';
+
+  if (!isDodging) return;
+  const { x, y } = getCanvasCoords(e);
+  applyDodgeStroke(x, y);
+  update();
+});
+
+paintLayer.addEventListener('mouseup', () => { isDodging = false; });
+paintLayer.addEventListener('mouseleave', () => { isDodging = false; });
+
+function undoDodge() {
+  if (dodgeHistory.length === 0) return;
+  dodgeMap = dodgeHistory.pop();
+  update();
+}
+function clearDodge() {
+  if (!dodgeMap) return;
+  dodgeHistory.push(new Float32Array(dodgeMap));
+  dodgeMap.fill(0);
+  update();
+}
+
+// 快捷键
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space' && originalImg) { e.preventDefault(); showOriginal(); }
+  if (e.code === 'KeyZ' && !e.metaKey && !e.ctrlKey && dodgeMode) undoDodge();
+  if (e.code === 'BracketLeft') { const s = document.getElementById('sBrushSize'); s.value = Math.max(10, +s.value - 10); updateBrushUI(); }
+  if (e.code === 'BracketRight') { const s = document.getElementById('sBrushSize'); s.value = Math.min(200, +s.value + 10); updateBrushUI(); }
+});
+document.addEventListener('keyup', e => { if (e.code === 'Space' && originalImg) { e.preventDefault(); update(); } });
+
+// ====== 多光源管理 ======
+let rays = [], nextRayId = 1;
+function addRay() { rays.push({ id: nextRayId++, intensity: 50, angle: 35, xPos: 50, yPos: -5 }); renderRayPanel(); update(); }
+function removeRay(id) { rays = rays.filter(r => r.id !== id); renderRayPanel(); update(); }
+function updateRay(id, prop, val) {
+  const ray = rays.find(r => r.id === id); if (!ray) return;
+  ray[prop] = parseFloat(val);
+  const el = document.querySelector(`[data-rv="${id}-${prop}"]`);
+  if (el) { let t = val; if (prop === 'angle') t += '°'; if (prop === 'xPos') t += '%'; el.textContent = t; }
+  update();
+}
+function renderRayPanel() {
+  const c = document.getElementById('rayList');
+  if (!rays.length) { c.innerHTML = '<div class="no-rays">点击上方按钮添加丁达尔光源</div>'; return; }
+  c.innerHTML = '';
+  rays.forEach((r, i) => { const d = document.createElement('div'); d.className = 'ray-item';
+    d.innerHTML = `<div class="ray-header"><span>☀️ 光源 ${i+1}</span><button class="ray-delete" onclick="removeRay(${r.id})">✕ 删除</button></div>
+      <div class="slider-group"><div class="slider-label"><span>强度</span><span class="val" data-rv="${r.id}-intensity">${r.intensity}</span></div><input type="range" min="0" max="100" value="${r.intensity}" oninput="updateRay(${r.id},'intensity',this.value)"></div>
+      <div class="slider-group"><div class="slider-label"><span>角度</span><span class="val" data-rv="${r.id}-angle">${r.angle}°</span></div><input type="range" min="-180" max="180" value="${r.angle}" oninput="updateRay(${r.id},'angle',this.value)"></div>
+      <div class="slider-group"><div class="slider-label"><span>位置X</span><span class="val" data-rv="${r.id}-xPos">${r.xPos}%</span></div><input type="range" min="0" max="100" value="${r.xPos}" oninput="updateRay(${r.id},'xPos',this.value)"></div>
+      <div class="slider-group"><div class="slider-label"><span>位置Y</span><span class="val" data-rv="${r.id}-yPos">${r.yPos===undefined?-5:r.yPos}%</span></div><input type="range" min="-10" max="100" value="${r.yPos===undefined?-5:r.yPos}" oninput="updateRay(${r.id},'yPos',this.value)"></div>`;
+    c.appendChild(d); });
+}
+
+// ====== 文件加载 ======
+document.getElementById('fileInput').addEventListener('change', e => { if (e.target.files[0]) loadImage(e.target.files[0]); });
+const dropZone = document.getElementById('dropZone'), canvasArea = document.getElementById('canvasArea');
+canvasArea.addEventListener('dragover', e => { e.preventDefault(); dropZone.style.borderColor = 'rgba(167,139,250,0.8)'; });
+canvasArea.addEventListener('dragleave', () => { dropZone.style.borderColor = 'rgba(167,139,250,0.3)'; });
+canvasArea.addEventListener('drop', e => { e.preventDefault(); dropZone.style.borderColor = 'rgba(167,139,250,0.3)'; if (e.dataTransfer.files[0]) loadImage(e.dataTransfer.files[0]); });
+
+function loadImage(file) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    const img = new Image();
+    img.onload = () => {
+      originalImg = img;
+      let w = img.width, h = img.height;
+      const maxDim = 2048;
+      if (w > maxDim || h > maxDim) { const s = maxDim / Math.max(w, h); w = Math.round(w * s); h = Math.round(h * s); }
+      canvas.width = w; canvas.height = h;
+      paintLayer.width = w; paintLayer.height = h;
+      ctx.drawImage(img, 0, 0, w, h);
+      originalData = ctx.getImageData(0, 0, w, h);
+      initDodgeMap(w, h);
+      dropZone.classList.add('hidden');
+      analyzeLighting(img); // 新增：分析光线
+      update();
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+// ====== 智能光线侦测 ======
+function analyzeLighting(img) {
+  const radarSec = document.getElementById('radarSection');
+  if(!radarSec) return;
+  radarSec.style.display = 'block';
+
+  // 1. 将图片极度缩小到 16x16，这样单个像素就代表了一个大区块的光照均值
+  // 这能避免找错杂乱的细小高光，直接锁定出真正的“最强发光源区域”
+  const tCav = document.createElement('canvas');
+  tCav.width = 16; tCav.height = 16;
+  const tCtx = tCav.getContext('2d');
+  tCtx.drawImage(img, 0, 0, 16, 16);
+  const tData = tCtx.getImageData(0,0,16,16).data;
+  
+  // 2. 寻找绝对最亮的区块
+  let maxL = -1;
+  let bestX = 8, bestY = 0; // 默认在中上方
+  
+  for(let i=0; i<tData.length; i+=4) {
+    const l = tData[i]*0.299 + tData[i+1]*0.587 + tData[i+2]*0.114;
+    if(l > maxL) { 
+      maxL = l;
+      bestX = (i/4) % 16;
+      bestY = Math.floor((i/4) / 16);
+    }
+  }
+  
+  // 如果整张图死黑（几乎不可能），给个保底光
+  if(maxL < 10) {
+    drawRadar(0, -1);
+    document.getElementById('radarInfo').innerHTML = '💡 分析结果：画面光照极其微弱，默认灯光直射向下。';
+    if(rays.length === 0) rays.push({ id: nextRayId++, intensity: 30, angle: 0, xPos: 50, yPos: 0 });
+    renderRayPanel();
+    return;
+  }
+  
+  // 转化为 0~1 的座标系统，以中心为基准的相对坐标 vx, vy 传入雷达
+  const rawX = bestX / 16;
+  const rawY = bestY / 16;
+  let vx = rawX - 0.5;
+  let vy = rawY - 0.5;
+  // 向量归一化
+  const len = Math.sqrt(vx*vx + vy*vy);
+  if(len > 0) { vx/=len; vy/=len; }
+
+  drawRadar(vx, vy);
+  
+  let dirStr = '';
+  if(vy < -0.3) dirStr += '顶'; else if(vy > 0.3) dirStr += '底'; 
+  if(vx < -0.3) dirStr += '左'; else if(vx > 0.3) dirStr += '右';
+  if(dirStr==='') dirStr = '正前';
+  
+  // 更新文字描述 (全中文)
+  document.getElementById('radarInfo').innerHTML = `💡 <b>光影破译：</b>探测到最强光源区域位于画面 <b style="color:#facc15">${dirStr}侧</b>。已生成俯视灯光阵列并<b>自动放置了匹配的丁达尔射线</b>！`;
+
+  // 联动逻辑：真实的物理发光点发散！
+  rays = []; // 清空旧光线
+  
+  // yPos 和 xPos 为图像最高亮区域的精确定位百分比
+  const brightXPer = rawX * 100;
+  const brightYPer = rawY * 100;
+  
+  // 计算照向画面正中心(0.5, 0.5)的角度
+  // dx = 目标(0.5) - 光源位置(rawX)
+  // dy = 目标(0.5) - 光源位置(rawY)
+  const dx = 0.5 - rawX;
+  const dy = 0.5 - rawY;
+  
+  let angleDeg = 0;
+  // atan2(dx, dy) 算出光束与 Y 轴向下方向的垂直夹角 (-180 ~ 180 完美映射)
+  if (dx !== 0 || dy !== 0) {
+    angleDeg = Math.round(Math.atan2(dx, dy) * 180 / Math.PI);
+  }
+  
+  rays.push({ id: nextRayId++, intensity: 70, angle: angleDeg, xPos: Math.round(brightXPer), yPos: Math.round(brightYPer) });
+  renderRayPanel();
+}
+
+// 绘制专业的顶部正交图 (全中文)
+function drawRadar(vx, vy) {
+  const rc = document.getElementById('lightRadarCanvas');
+  const ctx = rc.getContext('2d');
+  const w = rc.width, h = rc.height;
+  const cx = w/2, cy = h/2 - 20; // 主体中心位置
+  
+  ctx.clearRect(0,0,w,h);
+  
+  // 1. 画背景网格 (Grid)
+  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+  ctx.lineWidth = 1;
+  const gridSize = 20;
+  ctx.beginPath();
+  for(let x=0; x<=w; x+=gridSize){ ctx.moveTo(x,0); ctx.lineTo(x,h); }
+  for(let y=0; y<=h; y+=gridSize){ ctx.moveTo(0,y); ctx.lineTo(w,y); }
+  ctx.stroke();
+
+  // 2. 画坐标轴 (X红色向前, Z蓝色向下)
+  ctx.lineWidth = 2;
+  // X 轴
+  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + 60, cy);
+  ctx.strokeStyle = '#dc2626'; ctx.stroke();
+  ctx.fillStyle = '#dc2626'; ctx.font="10px Inter"; ctx.fillText("X", cx+68, cy+3);
+  // Z 轴
+  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx, cy + 60);
+  ctx.strokeStyle = '#2563eb'; ctx.stroke();
+  ctx.fillStyle = '#2563eb'; ctx.fillText("Z", cx-8, cy+68);
+
+  // 辅助画虚线和标签的函数
+  const drawNode = (type, px, py, color, label) => {
+    // 画虚线连接到主体
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(px, py);
+    ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.setLineDash([4, 4]);
+    ctx.stroke(); ctx.setLineDash([]); // 恢复实线
+
+    // 画外圈
+    ctx.beginPath(); ctx.arc(px, py, 11, 0, Math.PI*2);
+    ctx.strokeStyle = color; ctx.lineWidth = 2;
+    ctx.stroke();
+    
+    // 画内芯图标
+    ctx.beginPath();
+    if(type === 'sun') {
+       // 画小太阳
+       ctx.arc(px, py, 4, 0, Math.PI*2); ctx.fillStyle = color; ctx.fill();
+       for(let i=0; i<8; i++){
+         const a = i * Math.PI/4;
+         ctx.moveTo(px + Math.cos(a)*5, py + Math.sin(a)*5);
+         ctx.lineTo(px + Math.cos(a)*8, py + Math.sin(a)*8);
+       }
+       ctx.stroke();
+    } else if(type === 'camera') {
+       // 相机核心
+       ctx.fillStyle = color;
+       ctx.fillRect(px-5, py-3.5, 10, 7);
+       ctx.fillStyle = '#111';
+       ctx.beginPath(); ctx.arc(px, py, 2, 0, Math.PI*2); ctx.fill();
+    }
+    
+    // 文字标签 (修改为中文字体)
+    ctx.fillStyle = '#94a3b8'; ctx.font="600 10px sans-serif"; ctx.textAlign="center";
+    ctx.fillText(label, px, py + 24);
+  };
+
+  // 3. 画 Camera (始终在正下方)
+  const camX = cx;
+  const camY = cy + 90;
+  drawNode('camera', camX, camY, '#f8fafc', '相机');
+
+  // 4. 画主光源
+  const lightR = 85; 
+  let keyX = cx + vx * lightR;
+  let keyY = cy + vy * lightR;
+  drawNode('sun', keyX, keyY, '#facc15', '主光源');
+
+  // 5. 画辅光 (在对立方向偏侧方)
+  let ambX = cx - vx * lightR * 0.7;
+  let ambY = cy + Math.abs(vy) * lightR * 0.8; 
+  drawNode('sun', ambX, ambY, '#60a5fa', '辅光');
+
+  // 6. 画被摄主体 (中心)
+  ctx.fillStyle = '#94a3b8';
+  ctx.beginPath(); ctx.arc(cx, cy-4, 4, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx, cy+6, 7, Math.PI, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#64748b'; ctx.font="700 10px sans-serif"; ctx.textAlign="center";
+  ctx.fillText("被摄主体", cx, cy - 14);
+}
+
+function showOriginal() { if (originalData) ctx.putImageData(originalData, 0, 0); }
+function getVal(id) { return parseFloat(document.getElementById(id).value); }
+
+// ====== 主渲染 ======
+function update() {
+  if (!originalData) return;
+  const bright=getVal('sBright'), contrast=getVal('sContrast'), sat=getVal('sSat'),
+        expo=getVal('sExpo'), temp=getVal('sTemp'), tint=getVal('sTint'),
+        glow=getVal('sGlow'), bloom=getVal('sBloom'), vig=getVal('sVig'),
+        fog=getVal('sFog'), shadow=getVal('sShadow'), hl=getVal('sHL'), sharp=getVal('sSharp');
+  const smartLight=getVal('sSmartLight'), smartThresh=getVal('sSmartThresh'), smartBlur=getVal('sSmartBlur');
+
+  // 更新显示
+  document.getElementById('vBright').textContent=bright; document.getElementById('vContrast').textContent=contrast;
+  document.getElementById('vSat').textContent=sat; document.getElementById('vExpo').textContent=expo;
+  document.getElementById('vTemp').textContent=temp; document.getElementById('vTint').textContent=tint;
+  document.getElementById('vGlow').textContent=glow; document.getElementById('vBloom').textContent=bloom;
+  document.getElementById('vVig').textContent=vig; document.getElementById('vFog').textContent=fog;
+  document.getElementById('vShadow').textContent=shadow; document.getElementById('vHL').textContent=hl;
+  document.getElementById('vSharp').textContent=sharp;
+  document.getElementById('vSmartLight').textContent=smartLight;
+  document.getElementById('vSmartThresh').textContent=smartThresh;
+  document.getElementById('vSmartBlur').textContent=smartBlur;
+
+  const src = originalData.data, w = canvas.width, h = canvas.height;
+  const imgData = ctx.createImageData(w, h);
+  const dst = imgData.data;
+  const contrastF=(contrast+100)/100, expoF=Math.pow(2,expo/100), satF=1+sat/100;
+  const tempR=temp>0?temp*0.3:0, tempB=temp<0?-temp*0.3:0;
+  const tintG=tint<0?-tint*0.2:0, tintM=tint>0?tint*0.15:0;
+
+  for (let i=0; i<src.length; i+=4) {
+    let r=src[i],g=src[i+1],b=src[i+2];
+    // 减淡画笔：在原始像素上提亮
+    if (dodgeMap) {
+      const px = (i / 4);
+      const d = dodgeMap[px];
+      if (d > 0) {
+        // 减淡 = 提亮原色，保持色相
+        r = r + (255 - r) * d;
+        g = g + (255 - g) * d;
+        b = b + (255 - b) * d;
+      }
+    }
+    r*=expoF;g*=expoF;b*=expoF;
+    r+=bright*1.5;g+=bright*1.5;b+=bright*1.5;
+    r=((r/255-0.5)*contrastF+0.5)*255;g=((g/255-0.5)*contrastF+0.5)*255;b=((b/255-0.5)*contrastF+0.5)*255;
+    if(shadow>0){const l=(r+g+b)/3;if(l<128){const f=shadow/100*(1-l/128)*40;r+=f;g+=f;b+=f;}}
+    if(hl>0){const l=(r+g+b)/3;if(l>180){const p=hl/100*((l-180)/75)*30;r-=p;g-=p;b-=p;}}
+    r+=tempR;b+=tempB;g+=tintG;r+=tintM;b+=tintM*0.5;
+    const gray=0.299*r+0.587*g+0.114*b;
+    r=gray+satF*(r-gray);g=gray+satF*(g-gray);b=gray+satF*(b-gray);
+    dst[i]=Math.min(255,Math.max(0,r));dst[i+1]=Math.min(255,Math.max(0,g));
+    dst[i+2]=Math.min(255,Math.max(0,b));dst[i+3]=src[i+3];
+  }
+  ctx.putImageData(imgData,0,0);
+
+  // 锐化
+  if(sharp>0){
+    const amt=sharp/100*1.5,td=ctx.getImageData(0,0,w,h),s=td.data;
+    const out=ctx.createImageData(w,h),o=out.data;
+    for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
+      const idx=(y*w+x)*4;
+      for(let c=0;c<3;c++){const center=s[idx+c];const nb=(s[((y-1)*w+x)*4+c]+s[((y+1)*w+x)*4+c]+s[(y*w+x-1)*4+c]+s[(y*w+x+1)*4+c])/4;
+        o[idx+c]=Math.min(255,Math.max(0,center+(center-nb)*amt));}o[idx+3]=255;}
+    ctx.putImageData(out,0,0);
+  }
+  // 辉光
+  if(glow>0){ctx.save();ctx.globalCompositeOperation='screen';ctx.globalAlpha=glow/100*0.4;ctx.filter=`blur(${Math.round(glow/5)}px)`;ctx.drawImage(canvas,0,0);ctx.restore();}
+  // 泛光
+  if(bloom>0){ctx.save();ctx.globalCompositeOperation='screen';ctx.globalAlpha=bloom/100*0.3;ctx.filter=`blur(${Math.round(bloom/3)}px) brightness(1.5)`;ctx.drawImage(canvas,0,0);ctx.restore();}
+  // 暗角
+  if(vig>0){const cx2=w/2,cy2=h/2,mR=Math.sqrt(cx2*cx2+cy2*cy2);const g=ctx.createRadialGradient(cx2,cy2,mR*0.3,cx2,cy2,mR);g.addColorStop(0,'transparent');g.addColorStop(1,`rgba(0,0,0,${vig/100*0.8})`);ctx.fillStyle=g;ctx.fillRect(0,0,w,h);}
+  // 雾气
+  if(fog>0){const g=ctx.createLinearGradient(0,h*0.5,0,h);g.addColorStop(0,`rgba(180,190,220,0)`);g.addColorStop(0.5,`rgba(180,190,220,${fog/100*0.25})`);g.addColorStop(1,`rgba(160,170,200,${fog/100*0.5})`);ctx.fillStyle=g;ctx.fillRect(0,0,w,h);}
+
+  // ====== 智能提光：提取高光区域并扩散 ======
+  if (smartLight > 0) {
+    const hlCanvas = document.createElement('canvas');
+    hlCanvas.width = w; hlCanvas.height = h;
+    const hc = hlCanvas.getContext('2d');
+    // 从当前画面取数据
+    const curData = ctx.getImageData(0, 0, w, h);
+    const hlData = hc.createImageData(w, h);
+    const threshold = smartThresh / 100 * 255;
+    // 提取超过阈值的高光像素
+    for (let i = 0; i < curData.data.length; i += 4) {
+      const lum = curData.data[i] * 0.299 + curData.data[i+1] * 0.587 + curData.data[i+2] * 0.114;
+      if (lum > threshold) {
+        const factor = (lum - threshold) / (255 - threshold); // 0~1 越亮越强
+        hlData.data[i] = curData.data[i];
+        hlData.data[i+1] = curData.data[i+1];
+        hlData.data[i+2] = curData.data[i+2];
+        hlData.data[i+3] = Math.round(factor * 255);
+      }
+    }
+    hc.putImageData(hlData, 0, 0);
+
+    // 用高斯模糊扩散高光
+    const blurPx = Math.round(smartBlur * w / 1000);
+    const intensity = smartLight / 100;
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    ctx.globalAlpha = intensity * 0.8;
+    ctx.filter = `blur(${blurPx}px)`;
+    ctx.drawImage(hlCanvas, 0, 0);
+    ctx.restore();
+    // 叠加一层轻模糊保留中心亮度
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    ctx.globalAlpha = intensity * 0.4;
+    ctx.filter = `blur(${Math.round(blurPx * 0.3)}px)`;
+    ctx.drawImage(hlCanvas, 0, 0);
+    ctx.restore();
+  }
+
+  // ====== 丁达尔光 ======
+  if(rays.length>0){
+    const off=document.createElement('canvas');off.width=w;off.height=h;
+    const rc=off.getContext('2d');
+    for(const ray of rays)drawSingleGodRay(rc,ray.intensity/100,ray.angle,ray.xPos/100,ray.yPos!==undefined?ray.yPos/100:-0.05,w,h);
+    const blur=Math.max(8,Math.round(w/80));
+    ctx.save();ctx.globalCompositeOperation='screen';ctx.filter=`blur(${blur}px)`;ctx.drawImage(off,0,0);ctx.restore();
+    ctx.save();ctx.globalCompositeOperation='screen';ctx.globalAlpha=0.3;ctx.drawImage(off,0,0);ctx.restore();
+  }
+}
+
+// ====== 丁达尔光绘制 ======
+function drawSingleGodRay(oc,intensity,angle,xPos,yPos,w,h){
+  const sX=w*xPos,sY=h*yPos,spread=50;
+  function sr(seed){const x=Math.sin(seed*127.1+311.7)*43758.5453;return x-Math.floor(x);}
+  const passes=[{count:8,wB:40,wV:25,oB:0.06,oV:0.04},{count:14,wB:18,wV:12,oB:0.08,oV:0.05},{count:20,wB:6,wV:8,oB:0.10,oV:0.06}];
+  for(const p of passes){for(let i=0;i<p.count;i++){
+    const seed=p.count*100+i+Math.round(xPos*1000),t=sr(seed);
+    const aRad=(angle-spread/2+t*spread)*Math.PI/180,rW=(p.wB+sr(seed+1)*p.wV)*(w/1000),rL=h*1.5;
+    const op=(p.oB+sr(seed+2)*p.oV)*intensity,sp=0.6;
+    const eX=sX+Math.sin(aRad*sp)*rL,eY=sY+Math.cos(aRad*sp)*rL;
+    const g=oc.createLinearGradient(sX,sY,eX,eY);
+    g.addColorStop(0,`rgba(255,245,210,${op})`);g.addColorStop(0.15,`rgba(255,238,195,${op*0.85})`);
+    g.addColorStop(0.4,`rgba(255,230,180,${op*0.5})`);g.addColorStop(0.7,`rgba(255,225,170,${op*0.15})`);g.addColorStop(1,'rgba(255,220,160,0)');
+    const tW=rW,bW=rW*4,mX=(sX+eX)/2,mY=(sY+eY)/2;
+    oc.beginPath();oc.moveTo(sX-tW,sY);oc.quadraticCurveTo(mX-bW*0.6,mY,eX-bW,eY);
+    oc.lineTo(eX+bW,eY);oc.quadraticCurveTo(mX+bW*0.6,mY,sX+tW,sY);oc.closePath();oc.fillStyle=g;oc.fill();}}
+  const gg=oc.createRadialGradient(sX,sY,0,sX,sY,w*0.35);
+  gg.addColorStop(0,`rgba(255,248,230,${0.5*intensity})`);gg.addColorStop(0.2,`rgba(255,240,210,${0.25*intensity})`);
+  gg.addColorStop(0.5,`rgba(255,230,190,${0.08*intensity})`);gg.addColorStop(1,'rgba(255,230,190,0)');
+  oc.fillStyle=gg;oc.fillRect(0,0,w,h);
+}
+
+// ====== 预设 ======
+function applyPreset(name){
+  const P={
+    golden:{sBright:10,sContrast:25,sSat:20,sExpo:15,sTemp:45,sTint:5,sGlow:15,sBloom:20,sVig:35,sFog:0,sShadow:20,sHL:10,sSharp:15,sSmartLight:30,sSmartThresh:55,sSmartBlur:60,rays:[{intensity:65,angle:30,xPos:55}]},
+    dramatic:{sBright:-5,sContrast:50,sSat:15,sExpo:5,sTemp:15,sTint:0,sGlow:0,sBloom:10,sVig:55,sFog:0,sShadow:30,sHL:0,sSharp:25,sSmartLight:20,sSmartThresh:65,sSmartBlur:40,rays:[{intensity:45,angle:25,xPos:40}]},
+    mystical:{sBright:-10,sContrast:20,sSat:-10,sExpo:-5,sTemp:-30,sTint:15,sGlow:25,sBloom:15,sVig:45,sFog:20,sShadow:15,sHL:10,sSharp:10,sSmartLight:40,sSmartThresh:50,sSmartBlur:70,rays:[{intensity:30,angle:45,xPos:50}]},
+    warm:{sBright:15,sContrast:15,sSat:30,sExpo:10,sTemp:55,sTint:10,sGlow:20,sBloom:25,sVig:25,sFog:0,sShadow:25,sHL:5,sSharp:10,sSmartLight:35,sSmartThresh:50,sSmartBlur:55,rays:[{intensity:50,angle:35,xPos:60}]},
+    cinematic:{sBright:-5,sContrast:35,sSat:-5,sExpo:0,sTemp:10,sTint:-5,sGlow:5,sBloom:5,sVig:50,sFog:10,sShadow:15,sHL:15,sSharp:20,sSmartLight:15,sSmartThresh:70,sSmartBlur:35,rays:[{intensity:20,angle:30,xPos:45}]},
+    ethereal:{sBright:20,sContrast:-10,sSat:-15,sExpo:20,sTemp:-10,sTint:10,sGlow:40,sBloom:35,sVig:15,sFog:30,sShadow:30,sHL:20,sSharp:0,sSmartLight:50,sSmartThresh:45,sSmartBlur:80,rays:[{intensity:55,angle:40,xPos:30},{intensity:35,angle:50,xPos:70}]},
+  };
+  const p=P[name];if(!p)return;
+  for(const[id,val]of Object.entries(p)){if(id==='rays')continue;const el=document.getElementById(id);if(el)el.value=val;}
+  rays=[];nextRayId=1;if(p.rays)for(const r of p.rays)rays.push({id:nextRayId++,...r});
+  renderRayPanel();update();
+}
+
+function resetAll(){
+  document.querySelectorAll('input[type=range]').forEach(el=>{
+    if(el.id==='sBrushSize')el.value=60;else if(el.id==='sDodgeStr')el.value=20;
+    else if(el.id==='sSmartThresh')el.value=60;else if(el.id==='sSmartBlur')el.value=50;
+    else el.value=0;
+  });
+  rays=[];nextRayId=1;renderRayPanel();
+  if(dodgeMap)dodgeMap.fill(0);dodgeHistory=[];
+  updateBrushUI();update();
+}
+
+function exportImage(){
+  if(!originalImg)return;
+  const link=document.createElement('a');
+  link.download='玄幻光影_'+Date.now()+'.png';
+  link.href=canvas.toDataURL('image/png');
+  link.click();
+}
+
+// ====== 风格旋钮 ======
+const DIAL_STYLES = [
+  { key:'golden',   label:'🌅 金色仙境', color:'#f59e0b',
+    p:{sBright:10,sContrast:25,sSat:20,sExpo:15,sTemp:45,sTint:5,sGlow:15,sBloom:20,sVig:35,sFog:0,sShadow:20,sHL:10,sSharp:15,sSmartLight:30,sSmartThresh:55,sSmartBlur:60}},
+  { key:'dramatic', label:'⚡ 戏剧光影', color:'#8b5cf6',
+    p:{sBright:-5,sContrast:50,sSat:15,sExpo:5,sTemp:15,sTint:0,sGlow:0,sBloom:10,sVig:55,sFog:0,sShadow:30,sHL:0,sSharp:25,sSmartLight:20,sSmartThresh:65,sSmartBlur:40}},
+  { key:'mystical', label:'🌙 幽蓝秘境', color:'#3b82f6',
+    p:{sBright:-10,sContrast:20,sSat:-10,sExpo:-5,sTemp:-30,sTint:15,sGlow:25,sBloom:15,sVig:45,sFog:20,sShadow:15,sHL:10,sSharp:10,sSmartLight:40,sSmartThresh:50,sSmartBlur:70}},
+  { key:'warm',     label:'🔥 暖光天宫', color:'#ef4444',
+    p:{sBright:15,sContrast:15,sSat:30,sExpo:10,sTemp:55,sTint:10,sGlow:20,sBloom:25,sVig:25,sFog:0,sShadow:25,sHL:5,sSharp:10,sSmartLight:35,sSmartThresh:50,sSmartBlur:55}},
+  { key:'cinematic',label:'🎬 电影质感', color:'#6366f1',
+    p:{sBright:-5,sContrast:35,sSat:-5,sExpo:0,sTemp:10,sTint:-5,sGlow:5,sBloom:5,sVig:50,sFog:10,sShadow:15,sHL:15,sSharp:20,sSmartLight:15,sSmartThresh:70,sSmartBlur:35}},
+  { key:'ethereal', label:'✨ 空灵仙气', color:'#ec4899',
+    p:{sBright:20,sContrast:-10,sSat:-15,sExpo:20,sTemp:-10,sTint:10,sGlow:40,sBloom:35,sVig:15,sFog:30,sShadow:30,sHL:20,sSharp:0,sSmartLight:50,sSmartThresh:45,sSmartBlur:80}},
+];
+
+let dialAngle = 0; // 0~2PI
+let isDraggingDial = false;
+let dialLastAngle = 0;
+
+function drawDial(angle) {
+  const dc = document.getElementById('dialCanvas');
+  const g = dc.getContext('2d');
+  const cx=200,cy=200,r=180;
+  const n = DIAL_STYLES.length;
+  const slice = (Math.PI*2)/n;
+  g.clearRect(0,0,400,400);
+
+  // 外圈光晕
+  g.save();g.beginPath();g.arc(cx,cy,r+8,0,Math.PI*2);
+  g.fillStyle='rgba(167,139,250,0.08)';g.shadowColor='rgba(167,139,250,0.2)';g.shadowBlur=20;
+  g.fill();g.restore();
+
+  // 当前位置：指针在顶部(-PI/2)，所以实际选中角度 = (angle + PI/2) mod 2PI
+  const pointerAngle = (-angle + Math.PI*2*10) % (Math.PI*2); // 标准化
+
+  for(let i=0;i<n;i++){
+    const startA = -Math.PI/2 + i*slice + angle;
+    const endA = startA + slice;
+    const item = DIAL_STYLES[i];
+
+    // 判断是否为当前激活扇区
+    const midA = ((i*slice - pointerAngle % (Math.PI*2)) + Math.PI*4) % (Math.PI*2);
+    const isActive = midA < slice || midA > (Math.PI*2 - slice*0.1);
+
+    g.save();g.beginPath();g.moveTo(cx,cy);g.arc(cx,cy,r,startA,endA);g.closePath();
+    const grd = g.createRadialGradient(cx,cy,20,cx,cy,r);
+    if(isActive){
+      grd.addColorStop(0, item.color+'80');grd.addColorStop(0.5, item.color+'cc');grd.addColorStop(1, item.color+'ff');
+    } else {
+      grd.addColorStop(0, item.color+'25');grd.addColorStop(0.5, item.color+'50');grd.addColorStop(1, item.color+'80');
+    }
+    g.fillStyle=grd;g.fill();
+    g.strokeStyle='rgba(255,255,255,0.15)';g.lineWidth=1.5;g.stroke();
+    g.restore();
+
+    // 文字
+    g.save();
+    const textA=startA+slice/2;
+    const tr=r*0.65;
+    g.translate(cx+Math.cos(textA)*tr, cy+Math.sin(textA)*tr);
+    g.rotate(textA+Math.PI/2);
+    g.fillStyle=isActive?'#fff':'rgba(255,255,255,0.6)';
+    g.font=(isActive?'700':'500')+' 22px Inter,sans-serif';
+    g.textAlign='center';g.textBaseline='middle';
+    g.shadowColor='rgba(0,0,0,0.7)';g.shadowBlur=4;
+    const name=item.label.replace(/[^\u4e00-\u9fff]/g,'');
+    g.fillText(name,0,0);
+    g.restore();
+  }
+
+  // 指针（顶部三角形）
+  g.save();
+  g.beginPath();g.moveTo(cx,cy-r-12);g.lineTo(cx-12,cy-r+10);g.lineTo(cx+12,cy-r+10);g.closePath();
+  g.fillStyle='#f472b6';g.shadowColor='rgba(244,114,182,0.6)';g.shadowBlur=10;
+  g.fill();g.restore();
+
+  // 中心旋钮
+  g.save();
+  const cg=g.createRadialGradient(cx,cy,0,cx,cy,32);
+  cg.addColorStop(0,'#3d2b7a');cg.addColorStop(1,'#1a1a2e');
+  g.beginPath();g.arc(cx,cy,32,0,Math.PI*2);g.fillStyle=cg;g.fill();
+  g.strokeStyle='rgba(167,139,250,0.4)';g.lineWidth=3;g.stroke();
+  // 旋钮上的指示线
+  const knobLineAngle = angle - Math.PI/2;
+  g.beginPath();
+  g.moveTo(cx+Math.cos(knobLineAngle)*10, cy+Math.sin(knobLineAngle)*10);
+  g.lineTo(cx+Math.cos(knobLineAngle)*26, cy+Math.sin(knobLineAngle)*26);
+  g.strokeStyle='#a78bfa';g.lineWidth=3;g.lineCap='round';g.stroke();
+  g.restore();
+}
+
+function getDialAngleFromMouse(e) {
+  const container = document.getElementById('dialContainer');
+  const rect = container.getBoundingClientRect();
+  const mx = e.clientX - rect.left - rect.width/2;
+  const my = e.clientY - rect.top - rect.height/2;
+  return Math.atan2(my, mx);
+}
+
+function applyDialInterpolation(angle) {
+  const n = DIAL_STYLES.length;
+  const slice = (Math.PI*2)/n;
+  // 标准化角度到 0~2PI
+  const normAngle = (((-angle % (Math.PI*2)) + Math.PI*2) % (Math.PI*2));
+  
+  // 找到当前在哪两个风格之间
+  const floatIdx = normAngle / slice;
+  const idx1 = Math.floor(floatIdx) % n;
+  const idx2 = (idx1 + 1) % n;
+  const t = floatIdx - Math.floor(floatIdx); // 0~1 插值因子
+
+  const p1 = DIAL_STYLES[idx1].p;
+  const p2 = DIAL_STYLES[idx2].p;
+
+  // 线性插值所有参数
+  for (const key of Object.keys(p1)) {
+    const v = Math.round(p1[key] * (1-t) + p2[key] * t);
+    const el = document.getElementById(key);
+    if (el) el.value = v;
+  }
+
+  // 更新标签显示
+  const closerIdx = t < 0.5 ? idx1 : idx2;
+  document.getElementById('dialLabel').textContent = DIAL_STYLES[closerIdx].label;
+
+  update();
+}
+
+// 拖拽事件
+const dialContainer = document.getElementById('dialContainer');
+
+dialContainer.addEventListener('mousedown', e => {
+  isDraggingDial = true;
+  dialContainer.style.cursor = 'grabbing';
+  dialLastAngle = getDialAngleFromMouse(e);
+  e.preventDefault();
+});
+
+document.addEventListener('mousemove', e => {
+  if (!isDraggingDial) return;
+  const newAngle = getDialAngleFromMouse(e);
+  let delta = newAngle - dialLastAngle;
+  // 处理角度跨越±PI的情况
+  if (delta > Math.PI) delta -= Math.PI*2;
+  if (delta < -Math.PI) delta += Math.PI*2;
+  dialAngle += delta;
+  dialLastAngle = newAngle;
+  drawDial(dialAngle);
+  if (originalData) applyDialInterpolation(dialAngle);
+});
+
+document.addEventListener('mouseup', () => {
+  if (isDraggingDial) {
+    isDraggingDial = false;
+    dialContainer.style.cursor = 'grab';
+  }
+});
+
+// 按钮快速跳转到指定风格
+function snapDial(idx) {
+  const n = DIAL_STYLES.length;
+  const slice = (Math.PI*2)/n;
+  const targetAngle = -(idx * slice + slice*0.01);
+  // 平滑动画过渡
+  const startAngle = dialAngle;
+  // 计算最短路径
+  let delta = targetAngle - startAngle;
+  delta = ((delta + Math.PI) % (Math.PI*2) + Math.PI*2) % (Math.PI*2) - Math.PI;
+  const endAngle = startAngle + delta;
+  const duration = 500;
+  const startTime = performance.now();
+  function animSnap(now) {
+    const t = Math.min(1, (now - startTime) / duration);
+    const eased = 1 - Math.pow(1 - t, 3); // easeOutCubic
+    dialAngle = startAngle + (endAngle - startAngle) * eased;
+    drawDial(dialAngle);
+    if (originalData) applyDialInterpolation(dialAngle);
+    if (t < 1) requestAnimationFrame(animSnap);
+  }
+  requestAnimationFrame(animSnap);
+}
+
+// 初始绘制
+drawDial(0);
+</script>
+</body>
+</html>
